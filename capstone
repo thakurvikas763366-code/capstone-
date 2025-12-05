@@ -1,0 +1,60 @@
+import pandas as pd
+import os
+from pathlib import Path
+
+# Set the base directory for data and output
+BASE_DIR = Path.cwd()
+DATA_DIR = BASE_DIR / "data"
+# Create directories if they don't exist (needed for a complete pipeline)
+DATA_DIR.mkdir(exist_ok=True)
+(BASE_DIR / "output").mkdir(exist_ok=True)
+
+
+def ingest_and_validate_data():
+    """
+    Automatically reads all CSV files from the /data/ directory, combines them,
+    and logs any errors encountered.
+    """
+    df_combined = pd.DataFrame()
+    log_file = BASE_DIR / "data_ingestion_log.txt"
+    logged_errors = []
+
+    # Use pathlib to loop through the directory and detect .csv files [cite: 6]
+    for file_path in DATA_DIR.glob("*.csv"):
+        try:
+            # Determine building name from the filename
+            # Assumes filename is in format 'building_A_month.csv'
+            building_name = file_path.stem.split('_')[1]
+
+            # Use pandas.read_csv() to read each file [cite: 7]
+            # Use on_bad_lines='skip' to handle corrupt data [cite: 8]
+            df = pd.read_csv(file_path, on_bad_lines='skip')
+
+            # Ensure expected columns are present (e.g., 'Timestamp', 'kWh')
+            if 'Timestamp' not in df.columns or 'kWh' not in df.columns:
+                raise ValueError(f"Missing required columns in {file_path.name}")
+
+            # Add metadata (building name) if not present [cite: 8]
+            df['Building'] = building_name
+
+            # Convert Timestamp to datetime objects
+            df['Timestamp'] = pd.to_datetime(df['Timestamp'])
+
+            # Append the cleaned data to the master DataFrame [cite: 7]
+            df_combined = pd.concat([df_combined, df], ignore_index=True)
+
+        # Handle exceptions like missing files (though glob handles most) or bad format [cite: 8]
+        except FileNotFoundError:
+            logged_errors.append(f"MISSING FILE ERROR: Could not find {file_path.name}")
+        except Exception as e:
+            logged_errors.append(f"INVALID DATA/FORMAT ERROR for {file_path.name}: {e}")
+
+    # Logging of any missing or invalid files [cite: 9]
+    with open(log_file, "w") as f:
+        f.write("\n".join(logged_errors) if logged_errors else "All files ingested successfully.")
+
+    # Expected Output: A single merged DataFrame (df_combined) [cite: 9]
+    return df_combined
+
+# The function call would be part of the main execution script
+# df_combined = ingest_and_validate_data()
